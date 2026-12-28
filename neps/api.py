@@ -60,6 +60,7 @@ def run(  # noqa: C901, PLR0912, PLR0913, PLR0915
     sample_batch_size: int | None = None,
     worker_id: str | None = None,
     live_plots: bool = False,
+    visualizations: bool = False,
     optimizer: (
         OptimizerChoice
         | Mapping[str, Any]
@@ -265,6 +266,13 @@ def run(  # noqa: C901, PLR0912, PLR0913, PLR0915
         live_plots: If `True`, refresh the plots in the `summary` folder after every
             evaluated trial: the general plots like pareto frontier/incumbent trajectory, plus any artifacts the optimizer
             provides. Off by default, as plotting adds overhead to every evaluation.
+
+        visualizations: Alias for `live_plots`: if `True`, the optimization
+            visualizations (incumbent trajectory and Pareto front, including
+            the loss-vs-cost trade-off) are refreshed in the `summary` folder
+            after every trial update. Equivalent to `live_plots=True`; the
+            same plots can also be generated on demand at any time with
+            `neps.plot_visualizations(root_directory)`.
 
         worker_id: An optional string to identify the worker (run instance).
             If not provided, a `worker_id` will be automatically generated using the pattern:
@@ -536,11 +544,13 @@ def run(  # noqa: C901, PLR0912, PLR0913, PLR0915
         sample_batch_size=sample_batch_size,
         worker_id=worker_id,
         pipeline_space=pipeline_space,
-        live_plots=live_plots,
+        live_plots=live_plots or visualizations,
     )
 
     root_directory = Path(root_directory)
-    SummaryWriter.from_directory(root_directory, live_plots=live_plots).update(final=True)
+    SummaryWriter.from_directory(
+        root_directory, live_plots=live_plots or visualizations
+    ).update(final=True)
     summary_dir = root_directory / "summary"
     logger.info(
         "The summary folder has been created, which contains csv and txt files with"

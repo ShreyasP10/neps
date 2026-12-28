@@ -13,6 +13,7 @@ Everything NePS knows about a run lives on disk, in the `root_directory` you gav
 | See how many trials are pending, running, done or crashed, and the best so far | [`neps.status`](#trial-status-nepsstatus)            |
 | Get plots and CSV/text reports of the whole run, at any time                    | [`neps.analyze`](#plots-and-reports-nepsanalyze)     |
 | Have those plots kept up to date while the run is going                         | [`live_plots=True`](#live-plots-during-a-run)         |
+| Generate/update just the plots, on demand                                       | [`neps.plot_visualizations`](#generating-plots-on-demand) |
 | Follow per-epoch metrics from inside your training loop                         | [TensorBoard](#tensorboard-integration)               |
 
 ## Trial status: `neps.status`
@@ -71,30 +72,64 @@ figure comes with a CSV of the exact points it shows, so you can re-plot them yo
 
 | Objectives | Files in `summary/`                                    | Plot                                          |
 | ---------- | ------------------------------------------------------ | --------------------------------------------- |
-| 1          | `incumbent_trajectory.png`, `incumbent_trajectory.csv` | [Incumbent trajectory](#incumbent-trajectory) |
-| 2          | `pareto_front.png`, `pareto_front.csv`                 | [Pareto front](#pareto-front)                 |
-| 3 or more  | none                                                   | `best_config.txt` still lists the Pareto set  |
+| All        | `incumbent_trajectory.png`, `incumbent_trajectory.csv` | [Incumbent trajectory](#incumbent-trajectory) |
+| 2 or more  | `pareto_front.png`, `pareto_front.csv`                 | [Pareto front](#pareto-front)                 |
+| Any (with a reported cost) | `pareto_front_cost.png`, `pareto_front_cost.csv` | [Loss vs. cost Pareto front](#loss-vs-cost-pareto-front) |
 
 #### Incumbent trajectory
 
-Every evaluated objective (grey) and the best one found so far (blue), against the
-cumulative cost, or against the number of evaluations if `evaluate_pipeline` never
-reported a cost.
+Every evaluated objective (grey) and the best one found so far (blue) — the anytime
+performance of the run — against the cumulative cost, or against the number of
+evaluations if `evaluate_pipeline` never reported a cost. For multi-objective runs,
+each objective's own best-so-far trajectory is drawn as well.
 
 ![Incumbent trajectory](../doc_images/analyse/incumbent_trajectory.png)
 
 
 #### Pareto front
 
-Both objectives of every trial against each other (grey), with the non-dominated trials
-joined up (red).
+The first two objectives of every trial against each other (grey), with the
+non-dominated trials joined up (red). The front itself is computed over *all*
+objectives.
 
 ![Pareto front](../doc_images/analyse/pareto_front.png)
+
+#### Loss vs. cost Pareto front
+
+The evaluation cost you report from `evaluate_pipeline` (or, with
+`cost_kind="time"`, the measured evaluation duration) is treated as an additional
+objective to minimize: the plot shows the first objective against that resource,
+with its non-dominated trade-off front highlighted. This makes the price of a
+better loss explicit.
+
+#### Generating plots on demand
+
+[`neps.plot_visualizations()`][neps.plot.visualizations.plot_visualizations] (re)generates
+just the plots — without rebuilding the CSV/text reports the way `neps.analyze()` does:
+
+```python
+import neps
+
+# Everything, into ROOT_DIRECTORY/summary/
+written = neps.plot_visualizations("ROOT_DIRECTORY")
+
+# Only the incumbent, against cumulative time, into a folder of your choice
+written = neps.plot_visualizations(
+    "ROOT_DIRECTORY",
+    plots=("incumbent",),
+    incumbent_x_axis="time",
+    output_dir="plots",
+)
+```
+
+`written` maps each written file name to its path. Pass `plots=("pareto",)` for only
+the Pareto plots, `include_cost_objective=False` to skip the loss-vs-cost front, and
+`cost_kind="time"` to trade off against duration instead of reported cost.
 
 
 ## Live plots during a run
 
-Pass `live_plots=True` to have the plots
+Pass `live_plots=True` (or its alias `visualizations=True`) to have the plots
 redrawn after every evaluated trial as well. Where to pass it depends on how your
 trials are evaluated: via `neps.run()` or `neps.save_pipeline_results()` (see [the evaluate function](evaluate_pipeline.md)).
 
@@ -122,8 +157,9 @@ ROOT_DIRECTORY
 │   ├── short.csv                       # The run as a whole
 │   ├── best_config.txt                 # The incumbent, or the Pareto set
 │   ├── best_config_trajectory.txt      # Every config that became the incumbent
-│   ├── incumbent_trajectory.{png,csv}  # 1 objective, with plots on
-│   └── pareto_front.{png,csv}          # 2 objectives, with plots on
+│   ├── incumbent_trajectory.{png,csv}  # Anytime incumbent, with plots on
+│   ├── pareto_front.{png,csv}          # 2+ objectives, with plots on
+│   └── pareto_front_cost.{png,csv}     # Loss vs. evaluation cost, with plots on
 ├── optimizer_info.yaml                 # The optimizer's configuration
 ├── optimizer_state.pkl                 # The optimizer's state, shared between workers
 └── pipeline_space.pkl                  # The search space

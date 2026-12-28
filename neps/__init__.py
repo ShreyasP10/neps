@@ -22,6 +22,7 @@ from neps.optimizers.ask_and_tell import AskAndTell
 from neps.optimizers.optimizer import SampledConfig
 from neps.plot.plot import plot
 from neps.plot.tensorboard_eval import tblogger
+from neps.plot.visualizations import plot_visualizations
 from neps.space import HPOCategorical, HPOConstant, HPOFloat, HPOInteger, SearchSpace
 from neps.space.neps_spaces.parameters import (
     ByName,
@@ -77,6 +78,7 @@ __all__ = [
     "load_optimizer_info",
     "load_pipeline_space",
     "plot",
+    "plot_visualizations",
     "run",
     "save_pipeline_results",
     "status",

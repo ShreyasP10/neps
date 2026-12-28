@@ -10,7 +10,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from neps.optimizers.optimizer import Artifact, ArtifactType
-from neps.plot.generic_plots import plot_incumbent_trajectory, plot_pareto_front
+from neps.plot.generic_plots import (
+    plot_incumbent_trajectory,
+    plot_pareto_cost_tradeoff,
+    plot_pareto_front,
+)
 from neps.space.neps_spaces.neps_space import NepsCompatConverter
 from neps.state.neps_state import NePSState, _deserialize_optimizer_info
 from neps.state.trial import Trial
@@ -211,6 +215,9 @@ class SummaryWriter:
     live_plots: bool = False
     """Whether to also produce the plots and the optimizer's own artifacts."""
 
+    include_cost_objective: bool = True
+    """Whether to also produce the Pareto trade-off of loss vs. evaluation cost."""
+
     optimizer: Any | None = None
     """The optimizer, if at hand, to ask for its own artifacts."""
 
@@ -243,6 +250,7 @@ class SummaryWriter:
         root_directory: Path | str,
         *,
         live_plots: bool = False,
+        include_cost_objective: bool = True,
     ) -> SummaryWriter:
         """Build a writer for an existing run."""
         root_directory = Path(root_directory)
@@ -258,6 +266,7 @@ class SummaryWriter:
             root_directory=root_directory,
             fidelity_name=fidelity_name,
             live_plots=live_plots,
+            include_cost_objective=include_cost_objective,
         )
 
     @property
@@ -328,10 +337,23 @@ class SummaryWriter:
         frontier: list[Trial] = []
         trajectory_confs: dict[str, dict[str, float | int]] = {}
         cumulative_usage = cumulative_resource_usage(sorted_trials, self.fidelity_name)
+        best_per_objective: list[float] = []
 
         for evaluated_trial, usage in zip(sorted_trials, cumulative_usage, strict=True):
             assert evaluated_trial.report is not None  # for mypy
             new_trial_obj = evaluated_trial.report.objective_to_minimize
+
+            if is_mo:
+                # A multi-objective trial is an incumbent step if it
+                # improves the best-so-far of at least one objective.
+                objectives_now = _to_sequence(new_trial_obj)  # type: ignore[arg-type]
+                if not best_per_objective:
+                    best_per_objective = [float("inf")] * len(objectives_now)
+                if any(o < best_per_objective[j] for j, o in enumerate(objectives_now)):
+                    incumbent.append(evaluated_trial)
+                best_per_objective = [
+                    min(best_per_objective[j], o) for j, o in enumerate(objectives_now)
+                ]
 
             if not _is_dominated(new_trial_obj, frontier):
                 frontier = _prune_and_add_to_frontier(evaluated_trial, frontier)
@@ -455,17 +477,24 @@ class SummaryWriter:
     ) -> list[Artifact]:
         assert trials[0].report is not None  # for mypy
         n_objectives = len(_to_sequence(trials[0].report.objective_to_minimize))  # type: ignore[arg-type]
+        artifacts: list[Artifact] = []
         try:
-            if n_objectives == 1:
-                return plot_incumbent_trajectory(trials, cumulative_usage, incumbent_ids)
-            if n_objectives == 2:
-                return plot_pareto_front(trials, pareto_ids)
+            artifacts += plot_incumbent_trajectory(
+                trials, cumulative_usage, incumbent_ids
+            )
         except Exception as e:  # noqa: BLE001
-            logger.error(f"Failed to create the summary plot: {e}")
-            return []
-
-        logger.debug("No summary plot for %d objectives.", n_objectives)
-        return []
+            logger.error(f"Failed to create the incumbent plot: {e}")
+        try:
+            if n_objectives >= 2:
+                artifacts += plot_pareto_front(trials, pareto_ids)
+        except Exception as e:  # noqa: BLE001
+            logger.error(f"Failed to create the Pareto plot: {e}")
+        if self.include_cost_objective:
+            try:
+                artifacts += plot_pareto_cost_tradeoff(trials, cost_kind="cost")
+            except Exception as e:  # noqa: BLE001
+                logger.error(f"Failed to create the cost Pareto plot: {e}")
+        return artifacts
 
     def _optimizer_artifacts(self, trials: Mapping[str, Trial]) -> list[Artifact]:
         """Whatever the optimizer itself wants persisted, if it offers any."""
